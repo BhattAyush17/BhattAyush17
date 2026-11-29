@@ -1,43 +1,11 @@
 {
   "schema_version": 2,
   "username": "BhattAyush17",
-  "cached_at": "2026-11-28T14:41:17.739044+00:00",
+  "cached_at": "2026-11-29T14:41:50.814765+00:00",
   "is_partial": false,
   "data": {
     "username": "BhattAyush17",
     "weeks": [
-      {
-        "contributionDays": [
-          {
-            "date": "2025-11-23",
-            "contributionCount": 0
-          },
-          {
-            "date": "2025-11-24",
-            "contributionCount": 0
-          },
-          {
-            "date": "2025-11-25",
-            "contributionCount": 0
-          },
-          {
-            "date": "2025-11-26",
-            "contributionCount": 0
-          },
-          {
-            "date": "2025-11-27",
-            "contributionCount": 0
-          },
-          {
-            "date": "2025-11-28",
-            "contributionCount": 0
-          },
-          {
-            "date": "2025-11-29",
-            "contributionCount": 0
-          }
-        ]
-      },
       {
         "contributionDays": [
           {
@@ -1701,22 +1669,30 @@
             "contributionCount": 6
           }
         ]
+      },
+      {
+        "contributionDays": [
+          {
+            "date": "2026-11-29",
+            "contributionCount": 8
+          }
+        ]
       }
     ],
-    "github_total_contributions": 725,
-    "total_commit_contributions": 619,
+    "github_total_contributions": 733,
+    "total_commit_contributions": 625,
     "total_pull_request_contributions": 3,
     "total_issue_contributions": 3,
-    "restricted_contributions": 86,
-    "current_streak": 42,
+    "restricted_contributions": 88,
+    "current_streak": 43,
     "current_streak_start": "2026-10-18",
-    "longest_streak": 42,
-    "active_days": 110,
-    "total_contributions": 725,
-    "current_year_contributions": 689,
-    "reference_date": "2026-11-28",
-    "last_contribution_date": "2026-11-28",
+    "longest_streak": 43,
+    "active_days": 111,
+    "total_contributions": 733,
+    "current_year_contributions": 697,
+    "reference_date": "2026-11-29",
+    "last_contribution_date": "2026-11-29",
     "_is_partial": false,
-    "_profile_head_sha": "34e59297afaeb1b9bef2f7701b439a20958fcff7"
+    "_profile_head_sha": "bf48222b0a5902466ca34826b61b0e4f4df77d76"
   }
 }
