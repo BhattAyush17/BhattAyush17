@@ -8,20 +8,25 @@ This script:
 1. removes the progress bar rects and their CSS/keyframes
 2. adds month labels along the top
 3. adds a "Less -> More" legend
-4. adds a synchronized bottom-left live ticker (`YYYY-MM-DD  ::  lvl N`)
-   inside the rectangle below the grid using pure CSS keyframes synced
-   to the snake's animation cycle
+4. adds a crisp, non-overlapping bottom-left live ticker synced to the
+   snake's exact animation cycle using CSS `step-end` (zero cross-fade blur):
+       YYYY-MM-DD  ::  <count or lvl N>
 5. tightens the viewBox to the content
 
-It is idempotent: running it twice on the same file is safe.
-
 Usage:
-    python3 scripts/finalize_snake.py [path-to-svg]
+    python3 scripts/finalize_snake.py [path-to-svg] [optional-contributions.json]
+
+Optional contributions JSON format:
+    {
+        "2026-11-18": 7,
+        "2026-12-03": 12
+    }
 """
 
 from __future__ import annotations
 
 import calendar
+import json
 import logging
 import re
 import sys
@@ -60,7 +65,7 @@ class EatenCell:
     pct: float  # 0.0 - 100.0 animation percentage when eaten
     x: float
     y: float
-    level: int  # 0..4
+    level: int  # 1..4
     cell_date: date
 
 
@@ -257,7 +262,7 @@ def extract_eaten_cells(
         eaten = [
             EatenCell(
                 keyframe_name=f"fb-{i}",
-                pct=1.0 + (i / n) * 93.0,
+                pct=1.0 + (i / n) * 95.0,
                 x=x,
                 y=y,
                 level=lvl,
@@ -266,7 +271,18 @@ def extract_eaten_cells(
             for i, (x, y, lvl, dt) in enumerate(active_fallback)
         ]
 
-    return eaten
+    # Deduplicate cells eaten at the exact same timestamp so two texts
+    # never occupy the same frame and blur together.
+    deduped: list[EatenCell] = []
+    for cell in eaten:
+        if deduped and abs(cell.pct - deduped[-1].pct) < 0.05:
+            # Keep the higher-intensity cell for that instant.
+            if cell.level >= deduped[-1].level:
+                deduped[-1] = cell
+            continue
+        deduped.append(cell)
+
+    return deduped
 
 
 def month_positions(
@@ -305,10 +321,12 @@ def month_positions(
 def build_ticker(
     eaten: list[EatenCell],
     duration: str,
+    counts_by_date: dict[str, int] | None = None,
 ) -> list[str]:
     """
-    Build the pure-CSS synchronized bottom-left ticker showing only:
-        YYYY-MM-DD  ::  lvl N
+    Build the crisp, non-overlapping bottom-left ticker using `step-end`:
+        YYYY-MM-DD  ::  7 commits   (when counts_by_date JSON is provided)
+        YYYY-MM-DD  ::  lvl 4       (fallback when only the SVG is available)
     """
     parts: list[str] = []
     events = eaten
@@ -324,31 +342,42 @@ def build_ticker(
     for idx, cell in enumerate(events):
         start = max(0.0, cell.pct)
         end = events[idx + 1].pct if idx + 1 < num_events else 100.0
-        if end <= start + 0.05:
-            end = min(100.0, start + 0.25)
+        if end <= start:
+            continue
 
         kf = f"hud-evt-{idx}"
-        s0 = max(0.0, start - 0.02)
-        e0 = min(99.9, end - 0.02)
+        # `step-end` guarantees instant 0 <-> 1 opacity switching with
+        # zero cross-fade blending between consecutive dates.
+        if start == 0.0:
+            parts.append(
+                f"@keyframes {kf} {{"
+                f"0% {{ opacity: 1; }}"
+                f"{end:.3f}% {{ opacity: 0; }}"
+                f"100% {{ opacity: 0; }}"
+                f"}}"
+            )
+        else:
+            parts.append(
+                f"@keyframes {kf} {{"
+                f"0% {{ opacity: 0; }}"
+                f"{start:.3f}% {{ opacity: 1; }}"
+                f"{end:.3f}% {{ opacity: 0; }}"
+                f"100% {{ opacity: 0; }}"
+                f"}}"
+            )
 
         parts.append(
-            f"@keyframes {kf} {{"
-            f"0%, {s0:.2f}% {{ opacity: 0; }}"
-            f"{start:.2f}%, {e0:.2f}% {{ opacity: 1; }}"
-            f"{end:.2f}%, 100% {{ opacity: 0; }}"
-            f"}}"
-        )
-        parts.append(
-            f".{kf} {{ animation: {kf} {duration} linear infinite; }}"
+            f".{kf} {{ animation: {kf} {duration} step-end infinite; }}"
         )
 
     parts.append("</style>")
 
     # Bottom-left box opposite the Less -> More legend
+    box_width = 186 if counts_by_date else 156
     parts.append('<g class="snake-hud-ticker hud-mono">')
     parts.append(
         f'<rect x="{CELL_X_OFFSET}" y="{LEGEND_SQUARE_Y - 2}" '
-        f'width="168" height="16" rx="3" '
+        f'width="{box_width}" height="16" rx="3" '
         f'fill="#0d1117" stroke="#21262d" stroke-width="1" />'
     )
 
@@ -356,10 +385,16 @@ def build_ticker(
 
     for idx, cell in enumerate(events):
         date_str = cell.cell_date.isoformat()
+        if counts_by_date and date_str in counts_by_date:
+            c = counts_by_date[date_str]
+            label = f"{c} commit" if c == 1 else f"{c} commits"
+        else:
+            label = f"lvl {cell.level}"
+
         parts.append(
             f'<text class="hud-item hud-evt-{idx}" '
             f'x="{ticker_x}" y="{LEGEND_BASELINE_Y}" fill="#c9d1d9">'
-            f'{date_str}  <tspan fill="#484f58">::</tspan>  lvl {cell.level}'
+            f'{date_str}  <tspan fill="#484f58">::</tspan>  {label}'
             f"</text>"
         )
 
@@ -371,6 +406,7 @@ def build_overlay(
     svg: str,
     columns: list[float],
     right: float,
+    counts_by_date: dict[str, int] | None = None,
 ) -> str:
     today = datetime.now(timezone.utc).date()
 
@@ -379,7 +415,13 @@ def build_overlay(
     eaten = extract_eaten_cells(svg, columns, today)
 
     parts: list[str] = [MARKER_START]
-    parts.extend(build_ticker(eaten=eaten, duration=duration))
+    parts.extend(
+        build_ticker(
+            eaten=eaten,
+            duration=duration,
+            counts_by_date=counts_by_date,
+        )
+    )
 
     if positions:
         parts.append(
@@ -429,7 +471,10 @@ def build_overlay(
     return "\n".join(parts)
 
 
-def finalize(svg: str) -> str:
+def finalize(
+    svg: str,
+    counts_by_date: dict[str, int] | None = None,
+) -> str:
     svg = strip_overlay(svg)
     svg = strip_progress_bar(svg)
     svg = re.sub(r"\s*</svg>\s*$", "", svg)
@@ -440,7 +485,12 @@ def finalize(svg: str) -> str:
         return svg + "\n</svg>\n"
 
     width = columns[-1] + 12 + CELL_X_OFFSET
-    overlay = build_overlay(svg, columns, columns[-1] + 12)
+    overlay = build_overlay(
+        svg,
+        columns,
+        columns[-1] + 12,
+        counts_by_date=counts_by_date,
+    )
     svg = svg + "\n" + overlay + "\n</svg>\n"
 
     svg = re.sub(
@@ -476,8 +526,18 @@ def main(argv: list[str]) -> int:
         log.error("Missing snake SVG: %s", path)
         return 1
 
+    counts_by_date: dict[str, int] | None = None
+    if len(argv) > 2:
+        counts_path = Path(argv[2])
+        if counts_path.exists():
+            raw = json.loads(counts_path.read_text(encoding="utf-8"))
+            counts_by_date = {str(k): int(v) for k, v in raw.items()}
+            log.info("Loaded %d daily contribution counts from %s", len(counts_by_date), counts_path)
+        else:
+            log.warning("Counts JSON not found (%s) — falling back to lvl N", counts_path)
+
     svg = path.read_text(encoding="utf-8")
-    finalized = finalize(svg)
+    finalized = finalize(svg, counts_by_date=counts_by_date)
 
     if finalized == svg:
         log.info("Snake already finalized: %s", path)
