@@ -8,10 +8,10 @@ This script:
 1. removes the progress bar rects and their CSS/keyframes
 2. adds month labels along the top
 3. adds a "Less -> More" legend
-4. adds a monochrome top-right HUD counter (`PASS | NODES | SILENCE`)
-5. adds a synchronized bottom-left live ticker inside the rectangle
-   below the grid using pure CSS keyframes
-6. tightens the viewBox to the content
+4. adds a synchronized bottom-left live ticker (`YYYY-MM-DD  ::  lvl N`)
+   inside the rectangle below the grid using pure CSS keyframes synced
+   to the snake's animation cycle
+5. tightens the viewBox to the content
 
 It is idempotent: running it twice on the same file is safe.
 
@@ -37,10 +37,9 @@ CELL_X_OFFSET = 2
 GRID_TOP = 2
 GRID_BOTTOM = 110  # 7 rows * 16px + 12px cell
 
-# Overlay geometry.
-HUD_HEADER_Y = -20
+# Overlay geometry (tightened back to top month labels).
 MONTH_BASELINE_Y = -5
-VIEWBOX_TOP = -32
+VIEWBOX_TOP = -18
 LEGEND_SQUARE_Y = 123
 LEGEND_BASELINE_Y = 133
 VIEWBOX_BOTTOM = 144
@@ -134,24 +133,17 @@ def cell_columns(svg: str) -> list[float]:
 
 
 def extract_animation_duration(svg: str) -> str:
-    """Read the main snk animation duration (e.g. '12000ms' or '12s')."""
-    match = re.search(
+    """Read the exact snk animation duration (e.g. '12000ms' or '18s')."""
+
+    for pattern in (
         r"\.c\s*\{[^}]*animation[^;]*?(\d+(?:\.\d+)?(?:ms|s))",
-        svg,
-    )
-    if match:
-        return match.group(1)
-
-    match = re.search(r"animation-duration:\s*(\d+(?:\.\d+)?(?:ms|s))", svg)
-    if match:
-        return match.group(1)
-
-    match = re.search(
+        r"\.s\s*\{[^}]*animation[^;]*?(\d+(?:\.\d+)?(?:ms|s))",
+        r"animation-duration:\s*(\d+(?:\.\d+)?(?:ms|s))",
         r"animation\s*:[^;]*?(\d+(?:\.\d+)?(?:ms|s))",
-        svg,
-    )
-    if match:
-        return match.group(1)
+    ):
+        match = re.search(pattern, svg)
+        if match:
+            return match.group(1)
 
     return "12000ms"
 
@@ -160,23 +152,20 @@ def extract_eaten_cells(
     svg: str,
     columns: list[float],
     today: date,
-) -> tuple[list[EatenCell], int, int]:
+) -> list[EatenCell]:
     """
     Parse every contribution cell and map its snk keyframe percentage
     to the exact calendar date and intensity level.
-
-    Falls back to an evenly paced sweep across active cells if snk's
-    keyframe format doesn't match, so the ticker box is never empty.
     """
     if not columns:
-        return [], 0, 0
+        return []
 
     col_index_map = {round(x, 1): i for i, x in enumerate(columns)}
     days_since_sunday = (today.weekday() + 1) % 7
     last_sunday = today - timedelta(days=days_since_sunday)
     first_sunday = last_sunday - timedelta(days=7 * (len(columns) - 1))
 
-    # Map any cell keyframe name (e.g. "c0", "c12", "ca") -> first transition %
+    # Map any cell keyframe name (e.g. "c0", "c12") -> exact % when eaten
     eat_pct_map: dict[str, float] = {}
     for kf_match in re.finditer(
         r"@keyframes\s+([a-zA-Z0-9_-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}",
@@ -187,7 +176,6 @@ def extract_eaten_cells(
             continue
         body = kf_match.group(2)
 
-        # Prefer explicit transition to empty variable (--c0, --ce, --cb)
         pct_match = re.search(
             r"([0-9.]+)%\s*\{[^}]*var\(--c(?:0|e|b)\)",
             body,
@@ -196,7 +184,6 @@ def extract_eaten_cells(
             eat_pct_map[kf_name] = float(pct_match.group(1))
             continue
 
-        # Otherwise use the first non-boundary keyframe stop
         stops = [
             float(s)
             for s in re.findall(r"([0-9.]+)%\s*\{", body)
@@ -207,8 +194,6 @@ def extract_eaten_cells(
 
     eaten: list[EatenCell] = []
     active_fallback: list[tuple[float, float, int, date]] = []
-    total_cells = 0
-    active_cells = 0
 
     for rect_match in re.finditer(r"<rect\s+([^>]+)/>", svg):
         attrs = rect_match.group(1)
@@ -226,7 +211,6 @@ def extract_eaten_cells(
 
         x = float(x_m.group(1))
         y = float(y_m.group(1))
-        total_cells += 1
 
         # Determine cell level from fill="var(--cN)" or stylesheet rule
         level = 0
@@ -250,7 +234,6 @@ def extract_eaten_cells(
         cell_dt = first_sunday + timedelta(days=col_idx * 7 + row_idx)
 
         if level > 0:
-            active_cells += 1
             active_fallback.append((x, y, level, cell_dt))
 
         kf_name = next((cls for cls in classes if cls in eat_pct_map), None)
@@ -283,7 +266,7 @@ def extract_eaten_cells(
             for i, (x, y, lvl, dt) in enumerate(active_fallback)
         ]
 
-    return eaten, total_cells, active_cells
+    return eaten
 
 
 def month_positions(
@@ -319,43 +302,18 @@ def month_positions(
 # OVERLAY
 # ============================================================================
 
-def build_hud_css_and_elements(
+def build_ticker(
     eaten: list[EatenCell],
-    total_cells: int,
-    active_cells: int,
     duration: str,
-    right: float,
 ) -> list[str]:
     """
-    Build the pure-CSS synchronized monochrome HUD:
-    - Top-right inline counter: PASS: 01 | NODES: XXX/YYY | SILENCE: ZZ%
-    - Bottom-left live ticker:  > YYYY-MM-DD :: lvl N [PEAK HIT]
+    Build the pure-CSS synchronized bottom-left ticker showing only:
+        YYYY-MM-DD  ::  lvl N
     """
     parts: list[str] = []
-    silence_pct = (
-        round((1 - active_cells / total_cells) * 100)
-        if total_cells > 0
-        else 0
-    )
+    events = eaten
+    num_events = len(events)
 
-    max_events = 28
-    if len(eaten) > max_events:
-        step = max(1, len(eaten) // max_events)
-        sampled = [
-            cell
-            for i, cell in enumerate(eaten)
-            if i % step == 0 or cell.level == 4
-        ]
-        if len(sampled) > max_events + 6:
-            sampled = sampled[: max_events + 6]
-    else:
-        sampled = eaten
-
-    num_events = len(sampled)
-
-    # ------------------------------------------------------------------
-    # CSS keyframes for synchronized HUD ticker & node counter
-    # ------------------------------------------------------------------
     parts.append("<style>")
     parts.append(
         ".hud-mono { font-family: ui-monospace, SFMono-Regular, "
@@ -363,15 +321,15 @@ def build_hud_css_and_elements(
     )
     parts.append(".hud-item { opacity: 0; }")
 
-    for idx, cell in enumerate(sampled):
+    for idx, cell in enumerate(events):
         start = max(0.0, cell.pct)
-        end = sampled[idx + 1].pct if idx + 1 < num_events else 96.0
-        if end <= start + 0.15:
-            end = min(98.0, start + 0.5)
+        end = events[idx + 1].pct if idx + 1 < num_events else 100.0
+        if end <= start + 0.05:
+            end = min(100.0, start + 0.25)
 
         kf = f"hud-evt-{idx}"
-        s0 = max(0.0, start - 0.05)
-        e0 = min(99.5, end - 0.05)
+        s0 = max(0.0, start - 0.02)
+        e0 = min(99.9, end - 0.02)
 
         parts.append(
             f"@keyframes {kf} {{"
@@ -384,117 +342,28 @@ def build_hud_css_and_elements(
             f".{kf} {{ animation: {kf} {duration} linear infinite; }}"
         )
 
-    if num_events > 0:
-        parts.append(
-            "@keyframes hud-reset {"
-            "0%, 0.9% { opacity: 1; }"
-            "1.0%, 95.9% { opacity: 0; }"
-            "96.0%, 100% { opacity: 1; }"
-            "}"
-        )
-        parts.append(
-            f".hud-reset {{ animation: hud-reset {duration} linear infinite; }}"
-        )
-    else:
-        parts.append(".hud-reset { opacity: 1; }")
-
     parts.append("</style>")
 
-    # ------------------------------------------------------------------
-    # Top-right inline status readout (no duplicate $ git log caption)
-    # ------------------------------------------------------------------
-    parts.append('<g class="snake-hud-top hud-mono" fill="#8b949e">')
-
-    silence_x = right
-    sep2_x = silence_x - 80
-    nodes_total_x = sep2_x - 10
-
-    parts.append(
-        f'<text x="{silence_x:.1f}" y="{HUD_HEADER_Y}" text-anchor="end">'
-        f'SILENCE: <tspan fill="#c9d1d9">{silence_pct:02d}%</tspan>'
-        f"</text>"
-    )
-    parts.append(
-        f'<text x="{sep2_x:.1f}" y="{HUD_HEADER_Y}" text-anchor="end" '
-        f'fill="#30363d">|</text>'
-    )
-
-    if num_events > 0:
-        for idx, _cell in enumerate(sampled):
-            consumed = round((idx + 1) / num_events * active_cells)
-            parts.append(
-                f'<text class="hud-item hud-evt-{idx}" '
-                f'x="{nodes_total_x:.1f}" y="{HUD_HEADER_Y}" '
-                f'text-anchor="end">'
-                f'PASS: <tspan fill="#c9d1d9">01</tspan>'
-                f'  <tspan fill="#30363d">|</tspan>  '
-                f'NODES: <tspan fill="#ffffff">{consumed:03d}</tspan>'
-                f"/{total_cells:03d}"
-                f"</text>"
-            )
-
-    parts.append(
-        f'<text class="hud-reset" '
-        f'x="{nodes_total_x:.1f}" y="{HUD_HEADER_Y}" '
-        f'text-anchor="end">'
-        f'PASS: <tspan fill="#c9d1d9">01</tspan>'
-        f'  <tspan fill="#30363d">|</tspan>  '
-        f'NODES: <tspan fill="#ffffff">000</tspan>'
-        f"/{total_cells:03d}"
-        f"</text>"
-    )
-    parts.append("</g>")
-
-    # ------------------------------------------------------------------
-    # Bottom-left live ticker (opposite the Less -> More legend)
-    # ------------------------------------------------------------------
+    # Bottom-left box opposite the Less -> More legend
     parts.append('<g class="snake-hud-ticker hud-mono">')
-
     parts.append(
         f'<rect x="{CELL_X_OFFSET}" y="{LEGEND_SQUARE_Y - 2}" '
-        f'width="252" height="16" rx="3" '
+        f'width="168" height="16" rx="3" '
         f'fill="#0d1117" stroke="#21262d" stroke-width="1" />'
     )
 
-    ticker_x = CELL_X_OFFSET + 8
+    ticker_x = CELL_X_OFFSET + 10
 
-    for idx, cell in enumerate(sampled):
+    for idx, cell in enumerate(events):
         date_str = cell.cell_date.isoformat()
-        is_peak = cell.level >= 4
-
-        parts.append(f'<g class="hud-item hud-evt-{idx}">')
         parts.append(
-            f'<text x="{ticker_x}" y="{LEGEND_BASELINE_Y}" fill="#8b949e">'
-            f'<tspan fill="#c9d1d9">&gt;</tspan> '
-            f'{date_str}  <tspan fill="#484f58">::</tspan>  '
-            f'<tspan fill="#e6edf3">lvl {cell.level}</tspan>'
+            f'<text class="hud-item hud-evt-{idx}" '
+            f'x="{ticker_x}" y="{LEGEND_BASELINE_Y}" fill="#c9d1d9">'
+            f'{date_str}  <tspan fill="#484f58">::</tspan>  lvl {cell.level}'
             f"</text>"
         )
 
-        if is_peak:
-            pill_x = ticker_x + 174
-            parts.append(
-                f'<rect x="{pill_x}" y="{LEGEND_SQUARE_Y}" '
-                f'width="58" height="12" rx="2" fill="#ffffff" />'
-            )
-            parts.append(
-                f'<text x="{pill_x + 29}" y="{LEGEND_BASELINE_Y - 0.5}" '
-                f'text-anchor="middle" fill="#0d1117" font-size="8" '
-                f'font-weight="700">PEAK HIT</text>'
-            )
-
-        parts.append("</g>")
-
-    parts.append(
-        f'<text class="hud-reset" x="{ticker_x}" y="{LEGEND_BASELINE_Y}" '
-        f'fill="#6e7681">'
-        f'<tspan fill="#c9d1d9">&gt;</tspan> '
-        f"BUFFER EMPTY — REINDEXING..."
-        f"</text>"
-    )
-
     parts.append("</g>")
-
     return parts
 
 
@@ -507,23 +376,10 @@ def build_overlay(
 
     positions = month_positions(columns, today)
     duration = extract_animation_duration(svg)
-    eaten, total_cells, active_cells = extract_eaten_cells(
-        svg,
-        columns,
-        today,
-    )
+    eaten = extract_eaten_cells(svg, columns, today)
 
     parts: list[str] = [MARKER_START]
-
-    parts.extend(
-        build_hud_css_and_elements(
-            eaten=eaten,
-            total_cells=total_cells,
-            active_cells=active_cells,
-            duration=duration,
-            right=right,
-        )
-    )
+    parts.extend(build_ticker(eaten=eaten, duration=duration))
 
     if positions:
         parts.append(
