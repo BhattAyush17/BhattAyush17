@@ -1,43 +1,11 @@
 {
   "schema_version": 2,
   "username": "BhattAyush17",
-  "cached_at": "2026-12-26T12:03:18.055367+00:00",
+  "cached_at": "2026-12-26T21:11:11.444613+00:00",
   "is_partial": false,
   "data": {
     "username": "BhattAyush17",
     "weeks": [
-      {
-        "contributionDays": [
-          {
-            "date": "2025-12-21",
-            "contributionCount": 2
-          },
-          {
-            "date": "2025-12-22",
-            "contributionCount": 8
-          },
-          {
-            "date": "2025-12-23",
-            "contributionCount": 1
-          },
-          {
-            "date": "2025-12-24",
-            "contributionCount": 0
-          },
-          {
-            "date": "2025-12-25",
-            "contributionCount": 0
-          },
-          {
-            "date": "2025-12-26",
-            "contributionCount": 0
-          },
-          {
-            "date": "2025-12-27",
-            "contributionCount": 0
-          }
-        ]
-      },
       {
         "contributionDays": [
           {
@@ -1701,6 +1669,14 @@
             "contributionCount": 12
           }
         ]
+      },
+      {
+        "contributionDays": [
+          {
+            "date": "2026-12-27",
+            "contributionCount": 0
+          }
+        ]
       }
     ],
     "github_total_contributions": 987,
@@ -1711,12 +1687,12 @@
     "current_streak": 70,
     "current_streak_start": "2026-10-18",
     "longest_streak": 70,
-    "active_days": 135,
-    "total_contributions": 987,
+    "active_days": 132,
+    "total_contributions": 976,
     "current_year_contributions": 969,
-    "reference_date": "2026-12-26",
+    "reference_date": "2026-12-27",
     "last_contribution_date": "2026-12-26",
     "_is_partial": false,
-    "_profile_head_sha": "5f89fd6f22b2a993a346ce242937d9aa452bf1bf"
+    "_profile_head_sha": "1e2daa5a5fcb33c188eb349b42e3cec4b8415c96"
   }
 }
