@@ -74,7 +74,7 @@
 
 > `$ git log --graph --oneline --all   # contribution history`
 
-<img src="assets/snake/github-contribution-grid-snake-dark.svg?v=4b495e0df25a" width="100%" alt="Contribution Snake" />
+<img src="assets/snake/github-contribution-grid-snake-dark.svg?v=24aa058c7b98" width="100%" alt="Contribution Snake" />
 
 > `$ gh repo list --pinned --limit 4`
 
